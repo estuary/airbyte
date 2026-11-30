@@ -120,7 +120,6 @@ jobs:
       fail-fast: false
       matrix:
         connector:
-          - name: source-google-sheets
           - name: source-exchange-rates
           - name: source-google-analytics-v4
             alias: source-google-analytics-ua

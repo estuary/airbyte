@@ -1,7 +1,0 @@
-*
-!*.patch.json
-!Dockerfile
-!main.py
-!google_sheets_source
-!setup.py
-!secrets
