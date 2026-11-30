@@ -1,0 +1,7 @@
+{
+    "properties": {
+        "amplitude_attribution_ids": {
+            "type": ["null", "string", "array"]
+        }
+    }
+}
