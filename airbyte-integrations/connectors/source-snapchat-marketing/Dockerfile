@@ -1,7 +1,7 @@
 ARG AIRBYTE_TO_FLOW_TAG="dev"
 FROM ghcr.io/estuary/airbyte-to-flow:$AIRBYTE_TO_FLOW_TAG as airbyte-to-flow
 
-FROM airbyte/source-snapchat-marketing:0.1.15
+FROM airbyte/source-snapchat-marketing:0.1.15@sha256:528e8c25cc27e8600742825ded9e19b338f77ca361a5a6cc5ed7df4ea7d2de34
 
 COPY --from=airbyte-to-flow /airbyte-to-flow ./
 ENTRYPOINT ["/airbyte/integration_code/airbyte-to-flow", "--connector-entrypoint", "python /airbyte/integration_code/main.py"]
