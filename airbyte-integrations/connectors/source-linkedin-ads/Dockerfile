@@ -1,7 +1,7 @@
 ARG AIRBYTE_TO_FLOW_TAG="dev"
 FROM ghcr.io/estuary/airbyte-to-flow:$AIRBYTE_TO_FLOW_TAG as airbyte-to-flow
 
-FROM airbyte/source-linkedin-ads:0.1.15
+FROM airbyte/source-linkedin-ads:0.1.15@sha256:e1bfc2d89fc1fedd3a6bd7236c5352eb9f4fcc6a3b6a60e341f8afa35ad11285
 
 COPY --from=airbyte-to-flow /airbyte-to-flow ./
 ENTRYPOINT ["/airbyte/integration_code/airbyte-to-flow", "--connector-entrypoint", "python /airbyte/integration_code/main.py"]
