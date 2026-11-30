@@ -175,21 +175,10 @@ jobs:
           TAG=$(echo $GITHUB_SHA | head -c7)
           echo ::set-output name=tag::${TAG}
 
-      - uses: actions/setup-python@v3
-        with:
-          python-version: "3.9"
-
-      - uses: actions/setup-java@v1
-        with:
-          java-version: "17"
-
       - name: Login to GitHub package docker registry
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | \
             docker login --username ${{ github.actor }} --password-stdin ghcr.io
-
-      - name: Install virtualenv
-        run: python3 -m pip install virtualenv==20.4.2 --user
 
       - name: Build ${{ matrix.connector.name }}
         id: build
@@ -199,18 +188,10 @@ jobs:
             AIRBYTE_TO_FLOW_TAG=${{ steps.prep.outputs.tag }}
           fi
 
-          if [ -f "airbyte-integrations/connectors/${{ matrix.connector.name }}/requirements.txt" ]; then
-            export AIRBYTE_TO_FLOW_TAG
-
-            ./gradlew :airbyte-integrations:connectors:${{ matrix.connector.name }}:build
-            docker tag docker.io/airbyte/${{ matrix.connector.name }}:dev ghcr.io/estuary/${{ matrix.connector.name }}:${{ steps.prep.outputs.tag }}
-          else
-
-            docker build "airbyte-integrations/connectors/${{ matrix.connector.name }}" \
-                   -f "airbyte-integrations/connectors/${{ matrix.connector.name }}/Dockerfile" \
-                   --build-arg AIRBYTE_TO_FLOW_TAG=$AIRBYTE_TO_FLOW_TAG \
-                   -t ghcr.io/estuary/${{ matrix.connector.name }}:${{ steps.prep.outputs.tag }}
-          fi
+          docker build "airbyte-integrations/connectors/${{ matrix.connector.name }}" \
+                 -f "airbyte-integrations/connectors/${{ matrix.connector.name }}/Dockerfile" \
+                 --build-arg AIRBYTE_TO_FLOW_TAG=$AIRBYTE_TO_FLOW_TAG \
+                 -t ghcr.io/estuary/${{ matrix.connector.name }}:${{ steps.prep.outputs.tag }}
 
           docker push ghcr.io/estuary/${{ matrix.connector.name }}:${{ steps.prep.outputs.tag }}
 
