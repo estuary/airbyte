@@ -41,8 +41,8 @@ jobs:
         id: prep
         if: needs.paths-filter.outputs.atf_modified == 'true'
         run: |
-          TAG=$(echo $GITHUB_SHA | head -c7)
-          echo ::set-output name=tag::${TAG}
+          TAG=${GITHUB_SHA:0:7}
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
 
       # Linux builds need the non-default musl target.
       - name: Install Rust
@@ -172,8 +172,9 @@ jobs:
       - name: Prepare
         id: prep
         run: |
-          TAG=$(echo $GITHUB_SHA | head -c7)
-          echo ::set-output name=tag::${TAG}
+          TAG=${GITHUB_SHA:0:7}
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/estuary/${{ matrix.connector.name }}:$TAG" >> "$GITHUB_OUTPUT"
 
       - name: Login to GitHub package docker registry
         run: |
@@ -190,21 +191,21 @@ jobs:
 
           docker build "airbyte-integrations/connectors/${{ matrix.connector.name }}" \
                  -f "airbyte-integrations/connectors/${{ matrix.connector.name }}/Dockerfile" \
-                 --build-arg AIRBYTE_TO_FLOW_TAG=$AIRBYTE_TO_FLOW_TAG \
-                 -t ghcr.io/estuary/${{ matrix.connector.name }}:${{ steps.prep.outputs.tag }}
+                 --build-arg "AIRBYTE_TO_FLOW_TAG=$AIRBYTE_TO_FLOW_TAG" \
+                 -t "${{ steps.prep.outputs.image }}"
 
       - name: Check connector Spec
-        if: needs.paths-filter.outputs.atf_modified == 'true'
         shell: bash
         env:
-          CONNECTOR_IMAGE: ghcr.io/estuary/${{ matrix.connector.name }}:${{ steps.prep.outputs.tag }}
+          CONNECTOR_IMAGE: ${{ steps.prep.outputs.image }}
         run: |
           printf '%s\n' '{"spec":{}}' |
             timeout --kill-after=5s 60s docker run --rm -i "$CONNECTOR_IMAGE" |
-            jq -e '.spec.protocol == 3032023 and (.spec.configSchema | type == "object")'
+            jq -e --argjson flow_capture_protocol 3032023 \
+              '.spec.protocol == $flow_capture_protocol and (.spec.configSchema | type == "object")'
 
       - name: Push connector commit tag
-        run: docker push ghcr.io/estuary/${{ matrix.connector.name }}:${{ steps.prep.outputs.tag }}
+        run: docker push "${{ steps.prep.outputs.image }}"
 
       - name: Push ${{ matrix.connector.name }} image with 'dev' and version tags
         if: ${{ github.event_name == 'push' }}
@@ -213,13 +214,13 @@ jobs:
           source tools/lib/lib.sh
           export IMAGE_VERSION=$(_get_docker_image_version airbyte-integrations/connectors/${{ matrix.connector.name }}/Dockerfile)
 
-          docker pull ghcr.io/estuary/${{ matrix.connector.name }}:${{ steps.prep.outputs.tag }}
+          docker pull "${{ steps.prep.outputs.image }}"
           echo "Publishing image ghcr.io/estuary/${{ matrix.connector.name }}:dev"
-          docker tag ghcr.io/estuary/${{ matrix.connector.name }}:${{ steps.prep.outputs.tag }} ghcr.io/estuary/${{ matrix.connector.name }}:dev
+          docker tag "${{ steps.prep.outputs.image }}" ghcr.io/estuary/${{ matrix.connector.name }}:dev
           docker push ghcr.io/estuary/${{ matrix.connector.name }}:dev
           echo "Publishing image ghcr.io/estuary/${{ matrix.connector.name }}:$IMAGE_VERSION"
-          docker tag ghcr.io/estuary/${{ matrix.connector.name }}:${{ steps.prep.outputs.tag }} ghcr.io/estuary/${{ matrix.connector.name }}:$IMAGE_VERSION
-          docker push ghcr.io/estuary/${{ matrix.connector.name }}:$IMAGE_VERSION
+          docker tag "${{ steps.prep.outputs.image }}" "ghcr.io/estuary/${{ matrix.connector.name }}:$IMAGE_VERSION"
+          docker push "ghcr.io/estuary/${{ matrix.connector.name }}:$IMAGE_VERSION"
 
       - name: Push ${{ matrix.connector.alias }} image with 'dev' and version tags
         if: github.event_name == 'push' && matrix.connector.alias
@@ -228,13 +229,13 @@ jobs:
           source tools/lib/lib.sh
           export IMAGE_VERSION=$(_get_docker_image_version airbyte-integrations/connectors/${{ matrix.connector.name }}/Dockerfile)
 
-          docker pull ghcr.io/estuary/${{ matrix.connector.name }}:${{ steps.prep.outputs.tag }}
+          docker pull "${{ steps.prep.outputs.image }}"
           echo "Publishing image ghcr.io/estuary/${{ matrix.connector.alias }}:dev"
-          docker tag ghcr.io/estuary/${{ matrix.connector.name }}:${{ steps.prep.outputs.tag }} ghcr.io/estuary/${{ matrix.connector.alias }}:dev
+          docker tag "${{ steps.prep.outputs.image }}" ghcr.io/estuary/${{ matrix.connector.alias }}:dev
           docker push ghcr.io/estuary/${{ matrix.connector.alias }}:dev
           echo "Publishing image ghcr.io/estuary/${{ matrix.connector.alias }}:$IMAGE_VERSION"
-          docker tag ghcr.io/estuary/${{ matrix.connector.name }}:${{ steps.prep.outputs.tag }} ghcr.io/estuary/${{ matrix.connector.alias }}:$IMAGE_VERSION
-          docker push ghcr.io/estuary/${{ matrix.connector.alias }}:$IMAGE_VERSION
+          docker tag "${{ steps.prep.outputs.image }}" "ghcr.io/estuary/${{ matrix.connector.alias }}:$IMAGE_VERSION"
+          docker push "ghcr.io/estuary/${{ matrix.connector.alias }}:$IMAGE_VERSION"
 
       # Re-queue connector tag publishing over PostgREST (HTTPS) instead of a direct
       # psql connection from CI.
