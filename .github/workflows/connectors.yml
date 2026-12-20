@@ -184,7 +184,7 @@ jobs:
         id: build
         run: |
           AIRBYTE_TO_FLOW_TAG=dev
-          if [[ "$GITHUB_EVENT_NAME" == "pull_request" && '${{ needs.paths-filter.outputs.atf_modified }}' == 'true' ]]; then
+          if [[ '${{ needs.paths-filter.outputs.atf_modified }}' == 'true' ]]; then
             AIRBYTE_TO_FLOW_TAG=${{ steps.prep.outputs.tag }}
           fi
 
@@ -193,7 +193,18 @@ jobs:
                  --build-arg AIRBYTE_TO_FLOW_TAG=$AIRBYTE_TO_FLOW_TAG \
                  -t ghcr.io/estuary/${{ matrix.connector.name }}:${{ steps.prep.outputs.tag }}
 
-          docker push ghcr.io/estuary/${{ matrix.connector.name }}:${{ steps.prep.outputs.tag }}
+      - name: Check connector Spec
+        if: needs.paths-filter.outputs.atf_modified == 'true'
+        shell: bash
+        env:
+          CONNECTOR_IMAGE: ghcr.io/estuary/${{ matrix.connector.name }}:${{ steps.prep.outputs.tag }}
+        run: |
+          printf '%s\n' '{"spec":{}}' |
+            timeout --kill-after=5s 60s docker run --rm -i "$CONNECTOR_IMAGE" |
+            jq -e '.spec.protocol == 3032023 and (.spec.configSchema | type == "object")'
+
+      - name: Push connector commit tag
+        run: docker push ghcr.io/estuary/${{ matrix.connector.name }}:${{ steps.prep.outputs.tag }}
 
       - name: Push ${{ matrix.connector.name }} image with 'dev' and version tags
         if: ${{ github.event_name == 'push' }}
