@@ -262,6 +262,7 @@ mod test {
                 backfill: 7,
                 ..Default::default()
             }],
+            linked_collections: Vec::new(),
             last_materialization: None,
             last_version: String::new(),
         };

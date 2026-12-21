@@ -41,6 +41,9 @@ pub enum Error {
     #[error("Connector output a Record that does not belong to any known stream: {0}")]
     DanglingConnectorRecord(String),
 
+    #[error("Capture binding for stream {0} is missing its collection")]
+    MissingBindingCollection(String),
+
     #[error("Invalid PullResponse received from connector")]
     InvalidPullResponse,
 

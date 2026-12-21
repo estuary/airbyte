@@ -457,42 +457,43 @@ impl AirbyteSourceInterceptor {
                 .map(|p| sj::from_str::<Vec<NormalizationEntry>>(&p))
                 .transpose()?;
 
+                let (collection, _) = c
+                    .binding_collection(binding)
+                    .ok_or_else(|| Error::MissingBindingCollection(resource.stream.clone()))?;
                 let mut projections = HashMap::new();
-                if let Some(ref collection) = binding.collection {
-                    stream_to_binding.lock().await.insert(
-                        resource.stream.clone(),
-                        SavedBinding {
-                            i,
-                            normalizations,
-                            doc_schema: serde_json::from_slice(&collection.write_schema_json)?
-                        },
-                    );
-                    for p in &collection.projections {
-                        projections.insert(p.field.clone(), p.ptr.clone());
-                    }
-
-                    let primary_key: Vec<Vec<String>> = collection
-                        .key
-                        .iter()
-                        .map(|ptr| tokenize_jsonpointer(ptr))
-                        .collect();
-                    catalog.streams.push(ConfiguredStream {
-                        sync_mode: resource.sync_mode.clone(),
-                        destination_sync_mode: DestinationSyncMode::Append,
-                        cursor_field: resource.cursor_field,
-                        primary_key: Some(primary_key),
-                        stream: airbyte_catalog::Stream {
-                            name: resource.stream,
-                            namespace: resource.namespace,
-                            json_schema: serde_json::from_slice(&collection.write_schema_json)?,
-                            supported_sync_modes: Some(vec![resource.sync_mode.clone()]),
-                            default_cursor_field: None,
-                            source_defined_cursor: None,
-                            source_defined_primary_key: None,
-                        },
-                        projections,
-                    });
+                stream_to_binding.lock().await.insert(
+                    resource.stream.clone(),
+                    SavedBinding {
+                        i,
+                        normalizations,
+                        doc_schema: serde_json::from_slice(&collection.write_schema_json)?
+                    },
+                );
+                for p in &collection.projections {
+                    projections.insert(p.field.clone(), p.ptr.clone());
                 }
+
+                let primary_key: Vec<Vec<String>> = collection
+                    .key
+                    .iter()
+                    .map(|ptr| tokenize_jsonpointer(ptr))
+                    .collect();
+                catalog.streams.push(ConfiguredStream {
+                    sync_mode: resource.sync_mode.clone(),
+                    destination_sync_mode: DestinationSyncMode::Append,
+                    cursor_field: resource.cursor_field,
+                    primary_key: Some(primary_key),
+                    stream: airbyte_catalog::Stream {
+                        name: resource.stream,
+                        namespace: resource.namespace,
+                        json_schema: serde_json::from_slice(&collection.write_schema_json)?,
+                        supported_sync_modes: Some(vec![resource.sync_mode.clone()]),
+                        default_cursor_field: None,
+                        source_defined_cursor: None,
+                        source_defined_primary_key: None,
+                    },
+                    projections,
+                });
             }
 
             if let Err(e) = catalog.validate() {
@@ -821,6 +822,50 @@ fn convert_state_for_connector(state_json: &[u8]) -> Result<Vec<u8>, Error> {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[tokio::test]
+    async fn open_resolves_inline_and_indirect_collections() {
+        let collection = sj::json!({
+            "name": "test/events",
+            "writeSchema": {"type": "object"},
+            "key": ["/id"],
+            "projections": [{"field": "id", "ptr": "/id"}]
+        });
+        let mut catalogs = Vec::new();
+        for indirect in [false, true] {
+            let mut capture = sj::json!({
+                "config": {},
+                "bindings": [{"resourceConfig": {"stream": "events", "syncMode": "full_refresh"}}]
+            });
+            if indirect {
+                capture["linkedCollections"] =
+                    sj::json!([{"name": "test/unused"}, collection]);
+                capture["bindings"][0]["collectionIndex"] = sj::json!(1);
+            } else {
+                capture["bindings"][0]["collection"] = collection.clone();
+            }
+            let request = sj::from_value(sj::json!({
+                "open": {"capture": capture, "state": {}}
+            }))
+            .unwrap();
+
+            let mut interceptor = AirbyteSourceInterceptor::new();
+            let mut input = interceptor
+                .adapt_request_stream(&Operation::Capture, request)
+                .unwrap();
+            input.next().await.unwrap().unwrap();
+
+            let catalog_path = interceptor.input_file_path(CATALOG_FILE_NAME);
+            let catalog: sj::Value = sj::from_reader(File::open(catalog_path).unwrap()).unwrap();
+            assert_eq!(catalog["streams"].as_array().unwrap().len(), 1);
+            assert_eq!(catalog["streams"][0]["stream"]["name"], "events");
+            assert_eq!(catalog["streams"][0]["primary_key"], sj::json!([["id"]]));
+            assert_eq!(catalog["streams"][0]["projections"]["id"], "/id");
+            assert_eq!(interceptor.stream_to_binding.lock().await["events"].i, 0);
+            catalogs.push(catalog);
+        }
+        assert_eq!(catalogs[0], catalogs[1]);
+    }
 
     #[test]
     fn test_stream_to_recommended_name() {
